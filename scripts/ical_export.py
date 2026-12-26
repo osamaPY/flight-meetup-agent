@@ -6,7 +6,7 @@ Saves to data/flight_meetup.ics - importable into Google Calendar, Apple Calenda
 
 import sys
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import src.utils.compat  # noqa
@@ -21,6 +21,8 @@ PRODID:-//Flight Meet Agent//flight_optimizer//EN
 CALSCALE:GREGORIAN
 METHOD:PUBLISH
 BEGIN:VEVENT
+UID:{uid}
+DTSTAMP:{dtstamp}
 DTSTART;VALUE=DATE:{dtstart}
 DTEND;VALUE=DATE:{dtend}
 SUMMARY:{summary}
@@ -54,6 +56,24 @@ def _escape_text(value: str) -> str:
         .replace("\n", "\\n")
         .replace("\r", "\\n")
     )
+
+
+def _fold_line(line: str) -> str:
+    """Fold one content line to at most 75 octets per physical line."""
+    folded = []
+    current = ""
+    current_bytes = 0
+    for char in line:
+        size = len(char.encode("utf-8"))
+        if current_bytes + size > 75:
+            folded.append(current)
+            current = " " + char
+            current_bytes = 1 + size
+        else:
+            current += char
+            current_bytes += size
+    folded.append(current)
+    return "\r\n".join(folded)
 
 
 def export_deal(result_id: int, output_path: str = "data/flight_meetup.ics"):
@@ -101,12 +121,15 @@ def export_deal(result_id: int, output_path: str = "data/flight_meetup.ics"):
     description = "\n".join(description_lines)
 
     ical = ICAL_TEMPLATE.format(
+        uid=f"flight-meetup-{result_id}@flight-optimizer.local",
+        dtstamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
         dtstart=_fmt_date(out),
         dtend=_fmt_date((ret_dt + timedelta(days=1)).strftime("%Y-%m-%d")),
         summary=_escape_text(summary),
         description=_escape_text(description),
         location=_escape_text(f"{dest} - {dest_name}"),
-    ).replace("\n", "\r\n")
+    )
+    ical = "\r\n".join(_fold_line(line) for line in ical.split("\n"))
 
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
     with open(output_path, "w", encoding="utf-8", newline="") as f:
