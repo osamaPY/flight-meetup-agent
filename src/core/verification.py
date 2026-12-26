@@ -28,6 +28,7 @@ def _search_live_one(
     destination: str,
     out_date: str,
     ret_date: str,
+    max_stops: Optional[int] = None,
 ) -> Optional[Flight]:
     """Query providers directly for one exact route/date, bypassing cache."""
     best: Optional[Flight] = None
@@ -56,6 +57,8 @@ def _search_live_one(
                 is_live=True,
                 is_bookable=provider.capabilities.bookable,
             )
+            if max_stops is not None and (result.stops or 0) > max_stops:
+                continue
             if best is None or result.price < best.price:
                 best = result
         except Exception:
@@ -82,6 +85,14 @@ def verify_result(
     search = storage.get_search(saved.get("search_id", "")) if saved.get("search_id") else None
     luggage = (search or {}).get("luggage", "carryon_10kg")
     include_transfers = bool((search or {}).get("include_transfers", 1))
+    # Keep the search's flight preference: direct-only means zero stops and
+    # max_stops caps connections. Legacy rows without a search stay uncapped.
+    max_stops = None
+    if search:
+        if search.get("direct_only"):
+            max_stops = 0
+        elif search.get("max_stops") is not None:
+            max_stops = int(search["max_stops"])
 
     providers = (
         build_owner_providers(storage)
@@ -105,7 +116,8 @@ def verify_result(
     for participant in participants:
         origin = participant.get("origin", "")
         flight = _search_live_one(
-            storage, providers, origin, destination, out_date, ret_date
+            storage, providers, origin, destination, out_date, ret_date,
+            max_stops=max_stops,
         )
         if flight:
             live_flights.append(flight)
