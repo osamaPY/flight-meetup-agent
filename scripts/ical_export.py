@@ -43,6 +43,19 @@ def _fmt_date(date_str: str) -> str:
     return date_str.replace("-", "")
 
 
+def _escape_text(value: str) -> str:
+    """Escape a TEXT value per RFC 5545."""
+    return (
+        str(value)
+        .replace("\\", "\\\\")
+        .replace(";", "\\;")
+        .replace(",", "\\,")
+        .replace("\r\n", "\\n")
+        .replace("\n", "\\n")
+        .replace("\r", "\\n")
+    )
+
+
 def export_deal(result_id: int, output_path: str = "data/flight_meetup.ics"):
     storage = Storage()
     with storage._get_connection() as conn:
@@ -69,29 +82,34 @@ def export_deal(result_id: int, output_path: str = "data/flight_meetup.ics"):
     nights = (ret_dt - out_dt).days
 
     summary = f"Flight Meet: {dest_name}"
-    description = (
-        f"Flight Meetup in {dest_name}\\n\\n"
-        f"Dates: {out} → {ret} ({nights} nights)\\n"
-        f"Person A ({a_org}): EUR {a_p:.0f}\\n"
-        f"Person B ({b_org}): EUR {b_p:.0f}\\n"
-        f"Total flights: EUR {total:.0f}\\n"
-        f"Grand total: EUR {grand or total:.0f}\\n"
-        f"Airlines: {airlines or 'various'}\\n"
-        f"Confidence: {conf or 'N/A'}\\n"
-    )
+    description_lines = [
+        f"Flight Meetup in {dest_name}",
+        "",
+        f"Dates: {out} → {ret} ({nights} nights)",
+        f"Person A ({a_org}): EUR {a_p:.0f}",
+        f"Person B ({b_org}): EUR {b_p:.0f}",
+        f"Total flights: EUR {total:.0f}",
+        f"Grand total: EUR {grand or total:.0f}",
+        f"Airlines: {airlines or 'various'}",
+        f"Confidence: {conf or 'N/A'}",
+    ]
     if h_name:
-        description += f"Hotel: {h_name} (~EUR {h_price:.0f}/night)\\n"
+        hotel = f"Hotel: {h_name}"
+        if h_price is not None:
+            hotel += f" (~EUR {h_price:.0f}/night)"
+        description_lines.append(hotel)
+    description = "\n".join(description_lines)
 
     ical = ICAL_TEMPLATE.format(
         dtstart=_fmt_date(out),
         dtend=_fmt_date((ret_dt + timedelta(days=1)).strftime("%Y-%m-%d")),
-        summary=summary,
-        description=description,
-        location=f"{dest} - {dest_name}",
-    )
+        summary=_escape_text(summary),
+        description=_escape_text(description),
+        location=_escape_text(f"{dest} - {dest_name}"),
+    ).replace("\n", "\r\n")
 
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    with open(output_path, "w", encoding="utf-8") as f:
+    with open(output_path, "w", encoding="utf-8", newline="") as f:
         f.write(ical)
     print(f"iCal saved to {output_path}")
     print(f"  {summary}")
