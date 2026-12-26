@@ -71,7 +71,8 @@ class Notifier:
             }
             requests.post(self.base_url, json=payload, timeout=10)
         except Exception as e:
-            print(f"Failed to send Telegram message: {e}")
+            detail = str(e).replace(self.bot_token, "<redacted>")
+            print(f"Failed to send Telegram message: {detail}")
 
 if __name__ == "__main__":
     print("Notifier updated with readable format.")

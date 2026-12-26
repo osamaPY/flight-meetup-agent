@@ -25,7 +25,8 @@ def kick_vps():
             print(f"deleteWebhook: {r1.status_code} {r1.text}")
             print(f"close: {r2.status_code} {r2.text}")
     except Exception as e:
-        print(f"Error: {e}")
+        detail = str(e).replace(token, "<redacted>")
+        print(f"Error: {detail}")
 
 if __name__ == "__main__":
     kick_vps()
