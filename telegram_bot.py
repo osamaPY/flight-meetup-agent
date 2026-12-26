@@ -75,6 +75,15 @@ def _uname(u):
 # synthetic id with this prefix. They count in searches but are never messaged.
 _MANUAL_PREFIX = "manual_"
 
+# score_group_meetup only scores 2-4 travellers; a larger group would
+# silently produce no deals, so cap membership at this limit.
+MAX_GROUP_MEMBERS = 4
+
+
+def _group_full_text(g) -> str:
+    return (f"❌ <b>{esc(g['name'])}</b> already has {MAX_GROUP_MEMBERS} "
+            f"people, the most a search supports.")
+
 
 def _is_manual(telegram_id) -> bool:
     return str(telegram_id).startswith(_MANUAL_PREFIX)
@@ -308,9 +317,15 @@ async def scr_leave(update, context, gid, confirmed=False):
 
 async def start_add_friend(update, context, gid):
     """Owner adds a friend by hand: name, then airports. No invite needed."""
-    g = Storage().get_group(gid)
+    s = Storage()
+    g = s.get_group(gid)
     if not g:
         await _show(update, context, "❌ Group not found.", [[HOME_BTN]])
+        return
+    if len(s.get_group_members(gid)) >= MAX_GROUP_MEMBERS:
+        await _show(
+            update, context, _group_full_text(g),
+            [[_btn("⬅️ Back", f"hub_{gid}")]])
         return
     context.user_data['await'] = {'kind': 'friend_name', 'gid': gid}
     await _show(
@@ -357,7 +372,8 @@ async def scr_help(update, context):
         "fees + airport transfers, not just the sticker price.\n\n"
 
         "<b>🚶 Getting started (2 minutes)</b>\n"
-        "① <b>Create a group</b> and give it a name.\n"
+        f"① <b>Create a group</b> (up to {MAX_GROUP_MEMBERS} people) and "
+        "give it a name.\n"
         "② <b>Add the people.</b> Either add a friend yourself (just their "
         "name + home airport - they don't need Telegram), or send the "
         "invite link so they join with one tap.\n"
@@ -694,6 +710,14 @@ async def launch_search(update, context, gid, cfg=None):
                     f"invite link.",
                     [[_btn("➕ Add a friend", f"addf_{gid}")],
                      [_btn("📤 Invite link", f"inv_{gid}")],
+                     [_btn("⬅️ Back", f"hub_{gid}")]])
+        return
+    if len(members) > MAX_GROUP_MEMBERS:
+        await _show(update, context,
+                    f"👥 <b>{esc(g['name'])}</b> has {len(members)} people, but "
+                    f"a search supports at most {MAX_GROUP_MEMBERS}.\n\n"
+                    f"Ask someone to leave the group first.",
+                    [[_btn("⚙️ More", f"opts_{gid}")],
                      [_btn("⬅️ Back", f"hub_{gid}")]])
         return
     if context.bot_data.get(f"sa_{gid}"):
@@ -1250,6 +1274,12 @@ async def _finish_airports(update, context, origins, purpose, gid, gname,
         if not g:
             await update.effective_message.reply_text("❌ Group vanished.")
             return
+        members = s.get_group_members(gid)
+        if (tid not in {m['telegram_id'] for m in members}
+                and len(members) >= MAX_GROUP_MEMBERS):
+            await update.effective_message.reply_text(
+                _group_full_text(g), parse_mode='HTML')
+            return
         s.join_group(gid, tid, _uname(update), origins)
         members = s.get_group_members(gid)
         # Ping the group creator
@@ -1281,6 +1311,10 @@ async def _finish_airports(update, context, origins, purpose, gid, gname,
         g = s.get_group(gid)
         if not g:
             await update.effective_message.reply_text("❌ Group not found.")
+            return
+        if len(s.get_group_members(gid)) >= MAX_GROUP_MEMBERS:
+            await update.effective_message.reply_text(
+                _group_full_text(g), parse_mode='HTML')
             return
         name = (friend or "Friend").strip()[:40]
         # Manual members have no Telegram account: give them a synthetic id so
@@ -1440,6 +1474,11 @@ async def _start_join(update, context, code):
     members = s.get_group_members(g['id'])
     if _tid(update) in {m['telegram_id'] for m in members}:
         await scr_hub(update, context, g['id'])
+        return
+    if len(members) >= MAX_GROUP_MEMBERS:
+        await update.effective_message.reply_text(
+            _group_full_text(g),
+            parse_mode='HTML', reply_markup=_kb([[HOME_BTN]]))
         return
     names = ", ".join(
         esc(m.get('label') or m.get('display_name') or m.get('first_name')

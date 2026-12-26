@@ -91,7 +91,7 @@ A few decisions worth explaining:
 
 **The AI is kept on a short leash.** The recommendation is given only the numbers already computed and told not to invent fares - it's choosing between real options, not making up prices. There's also an "Ask a question" helper so a non-technical user can type something like "how do I add my friend?" and get a plain answer. Every AI call is optional and fails quietly, so the bot never breaks if DeepSeek is down or no key is set.
 
-There are 71 tests that run offline (no network, no API key) covering the registry, route-graph fallback behaviour, discovery scan, bot rendering helpers, manual-member handling, recheck/update flows, Travelpayouts, Amadeus parsing, and AI prompt-building with a mocked client. They run in CI on every push.
+There are 94 tests that run offline (no network, no API key) covering the registry, route-graph fallback behaviour, discovery scan, bot rendering helpers, manual-member handling, recheck/update flows, Travelpayouts, Amadeus parsing, and AI prompt-building with a mocked client. They run in CI on every push.
 
 Full docs are in [guidebook/](guidebook/): [setup](guidebook/SETUP.md), [architecture](guidebook/ARCHITECTURE.md), [providers](guidebook/PROVIDERS.md), [search layers](guidebook/SMART_LAYERS.md), a [codebase tour](guidebook/CODEBASE_GUIDE.md), and [troubleshooting](guidebook/TROUBLESHOOTING.md). To run it 24/7 on a server, see [deploy/](deploy/README.md).
 
