@@ -1,4 +1,5 @@
 import re
+import json
 from datetime import datetime
 
 from scripts import ical_export
@@ -60,7 +61,7 @@ def test_fold_line_caps_octets_without_splitting_utf8():
 def test_export_deal_escapes_values_and_uses_crlf(monkeypatch, tmp_path):
     row = (
         "MXP", 90.0, "2026-07-25", "2026-07-28",
-        "BGY", 50.0, "RIX", 40.0,
+        "BGY", 50.0, "RIX", 40.0, "",
         "Ryanair", "FR1", 130.0,
         "Hotel, Central; Annex", 80.0, "HIGH",
     )
@@ -84,7 +85,7 @@ def test_export_deal_escapes_values_and_uses_crlf(monkeypatch, tmp_path):
 def test_export_deal_without_hotel_price(monkeypatch, tmp_path):
     row = (
         "MXP", 90.0, "2026-07-25", "2026-07-28",
-        "BGY", 50.0, "RIX", 40.0,
+        "BGY", 50.0, "RIX", 40.0, "",
         "Ryanair", "FR1", 130.0,
         "Hostel X", None, "HIGH",
     )
@@ -98,3 +99,24 @@ def test_export_deal_without_hotel_price(monkeypatch, tmp_path):
 def test_export_deal_unknown_id_writes_nothing(monkeypatch, tmp_path):
     out = _export(monkeypatch, tmp_path, None)
     assert not out.exists()
+
+
+def test_export_deal_lists_every_group_participant(monkeypatch, tmp_path):
+    participants = [
+        {"label": "You", "origin": "BGY", "price": 50.0},
+        {"label": "Sara", "origin": "RIX", "price": 40.0},
+        {"label": "Gorgi, Jr", "origin": "VIE", "price": 65.0},
+    ]
+    row = (
+        "MXP", 155.0, "2026-07-25", "2026-07-28",
+        "BGY", 50.0, "RIX", 40.0, json.dumps(participants),
+        "Ryanair", "FR1", 185.0,
+        None, None, "HIGH",
+    )
+    ical = _export(monkeypatch, tmp_path, row).read_bytes().decode("utf-8")
+    unfolded = ical.replace("\r\n ", "")
+
+    assert "You (BGY): EUR 50" in unfolded
+    assert "Sara (RIX): EUR 40" in unfolded
+    assert "Gorgi\\, Jr (VIE): EUR 65" in unfolded
+    assert "Person A" not in unfolded

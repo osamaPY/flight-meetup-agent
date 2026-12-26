@@ -6,6 +6,7 @@ Saves to data/flight_meetup.ics - importable into Google Calendar, Apple Calenda
 
 import sys
 import os
+import json
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -82,7 +83,7 @@ def export_deal(result_id: int, output_path: str = "data/flight_meetup.ics"):
         cursor = conn.cursor()
         cursor.execute("""
             SELECT destination, total_price, outbound_date, return_date,
-                   a_origin, a_price, b_origin, b_price,
+                   a_origin, a_price, b_origin, b_price, participants_json,
                    flight_airlines, flight_numbers, grand_total,
                    hotel_name, hotel_price, confidence_label
             FROM results WHERE id = ?
@@ -93,8 +94,16 @@ def export_deal(result_id: int, output_path: str = "data/flight_meetup.ics"):
         print(f"No result found with id={result_id}")
         return
 
-    (dest, total, out, ret, a_org, a_p, b_org, b_p,
-     airlines, flight_nos, grand, h_name, h_price, conf) = row
+    (dest, total, out, ret, a_org, a_p, b_org, b_p, participants_json,
+     airlines, _flight_nos, grand, h_name, h_price, conf) = row
+
+    try:
+        parsed = json.loads(participants_json) if participants_json else []
+    except (TypeError, ValueError):
+        parsed = []
+    participants = []
+    if isinstance(parsed, list):
+        participants = [p for p in parsed if isinstance(p, dict)]
 
     dest_name = _city(dest)
     out_dt = datetime.strptime(out, "%Y-%m-%d")
@@ -106,8 +115,22 @@ def export_deal(result_id: int, output_path: str = "data/flight_meetup.ics"):
         f"Flight Meetup in {dest_name}",
         "",
         f"Dates: {out} → {ret} ({nights} nights)",
-        f"Person A ({a_org}): EUR {a_p:.0f}",
-        f"Person B ({b_org}): EUR {b_p:.0f}",
+    ]
+    if participants:
+        for p in participants:
+            label = p.get("label") or "Traveller"
+            origin = p.get("origin") or "?"
+            try:
+                price = float(p.get("price", 0) or 0)
+            except (TypeError, ValueError):
+                price = 0.0
+            description_lines.append(f"{label} ({origin}): EUR {price:.0f}")
+    else:
+        description_lines += [
+            f"Person A ({a_org}): EUR {a_p:.0f}",
+            f"Person B ({b_org}): EUR {b_p:.0f}",
+        ]
+    description_lines += [
         f"Total flights: EUR {total:.0f}",
         f"Grand total: EUR {grand or total:.0f}",
         f"Airlines: {airlines or 'various'}",
