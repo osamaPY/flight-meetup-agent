@@ -537,7 +537,7 @@ class Storage:
             return count
 
     def purge_city_duplicates(self, airport_list=None, search_id=None) -> int:
-        """Keep only the CHEAPEST deal per city, deleting other rows.
+        """Keep only the best-ranked deal per city, deleting other rows.
 
         IMPORTANT: this is always scoped to ONE search so it can never delete
         another search's or another group's results. Pass a search_id to dedupe
@@ -545,39 +545,40 @@ class Storage:
         search_id (the standalone CLI search). It never touches the whole table.
 
         Two airports in the same city (WAW + WMI = Warsaw) dedupe together.
+        Ordering matches scoring.rank_results (all-in cost + confidence penalty).
         Returns count of deleted rows.
         """
         if airport_list is None:
             from src.core.airports import CANDIDATE_DESTINATIONS as airport_list
         iata_to_city = {a.iata: a.city for a in airport_list}
 
+        from src.core.scoring import effective_cost
+
         with self._get_connection() as conn:
             cursor = conn.cursor()
             if search_id:
                 cursor.execute("""
-                    SELECT id, destination FROM results
+                    SELECT id, destination, grand_total, total_price,
+                           confidence_label, arrival_gap_hours
+                    FROM results
                     WHERE search_id = ?
-                    ORDER BY (
-                        CASE WHEN grand_total IS NOT NULL AND grand_total > 0
-                             THEN grand_total ELSE total_price END
-                        + COALESCE(fairness_penalty, 0)
-                    ) ASC
                 """, (search_id,))
             else:
                 cursor.execute("""
-                    SELECT id, destination FROM results
+                    SELECT id, destination, grand_total, total_price,
+                           confidence_label, arrival_gap_hours
+                    FROM results
                     WHERE search_id IS NULL OR search_id = ''
-                    ORDER BY (
-                        CASE WHEN grand_total IS NOT NULL AND grand_total > 0
-                             THEN grand_total ELSE total_price END
-                        + COALESCE(fairness_penalty, 0)
-                    ) ASC
                 """)
             rows = cursor.fetchall()
+            rows.sort(key=lambda row: (
+                effective_cost(row[2], row[3], row[4]),
+                row[5] or 0,
+            ))
 
             kept = set()  # city names we've already kept (within this search)
             deleted = 0
-            for row_id, dest_iata in rows:
+            for row_id, dest_iata, *_ in rows:
                 city = iata_to_city.get(dest_iata, dest_iata)
                 if city in kept:
                     cursor.execute("DELETE FROM results WHERE id = ?", (row_id,))
@@ -1371,6 +1372,8 @@ class Storage:
     def get_search_results(self, search_id: str) -> list:
         """Get all results for a search, best deals first."""
         import json
+        from src.core.scoring import effective_cost
+
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("""
@@ -1381,11 +1384,6 @@ class Storage:
                        arrival_gap_hours, source, is_approximate, search_id
                 FROM results
                 WHERE search_id = ?
-                ORDER BY (
-                    CASE WHEN grand_total IS NOT NULL AND grand_total > 0
-                         THEN grand_total ELSE total_price END
-                    + COALESCE(fairness_penalty, 0)
-                ) ASC
             """, (search_id,))
             rows = cursor.fetchall()
             results = []
@@ -1405,6 +1403,11 @@ class Storage:
                 if latest:
                     d["verification"] = latest
                 results.append(d)
+            results.sort(key=lambda d: (
+                effective_cost(d["grand_total"], d["total_price"],
+                               d["confidence_label"]),
+                d["arrival_gap_hours"] or 0,
+            ))
             return results
 
     def get_result(self, result_id: int) -> Optional[dict]:
