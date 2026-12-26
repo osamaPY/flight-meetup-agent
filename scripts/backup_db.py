@@ -9,7 +9,7 @@ Run via Task Scheduler / cron: python scripts/backup_db.py
 
 import sys
 import os
-import shutil
+import sqlite3
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -29,7 +29,17 @@ def backup():
     ts = datetime.now().strftime("%Y%m%d_%H%M")
     backup_path = os.path.join(BACKUP_DIR, f"flights_{ts}.db")
 
-    shutil.copy2(DB_PATH, backup_path)
+    # Use SQLite's backup API instead of copying the file: the DB runs in WAL
+    # mode, so recent writes may still live in flights.db-wal.
+    src = sqlite3.connect(DB_PATH)
+    try:
+        dst = sqlite3.connect(backup_path)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
     size_kb = os.path.getsize(backup_path) / 1024
     print(f"Backed up to {backup_path} ({size_kb:.0f} KB)")
 
