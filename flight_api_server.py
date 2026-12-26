@@ -1,5 +1,6 @@
 import concurrent.futures
 from datetime import datetime
+from html import escape
 from typing import Any, Dict, List, Optional
 
 # Polyfill imghdr for Python 3.13+
@@ -438,26 +439,29 @@ def view_shared_html(token: str):
     rows_html = ""
     for i, r in enumerate(results[:20], 1):
         dest = r["destination"]
-        city = iata_to_city.get(dest, dest)
-        flag = iata_to_flag.get(dest, "📍")
+        city = escape(str(iata_to_city.get(dest, dest)))
+        dest_html = escape(str(dest))
+        flag = escape(str(iata_to_flag.get(dest, "📍")))
         grand = r.get("grand_total", 0) or r["total_price"]
         bag = r.get("bag_cost", 0) or 0
         xfer = r.get("transfer_cost", 0) or 0
-        out = r["outbound_date"]
-        ret = r["return_date"]
+        out = escape(str(r["outbound_date"]))
+        ret = escape(str(r["return_date"]))
 
         people = ""
         for p in r.get("participants", []):
             people += (
                 f'<div style="margin-left:16px;color:#94a3b8">'
-                f'{p.get("label","?")}: {p.get("origin","?")} → {dest} '
-                f'EUR {p.get("price",0):.0f} ({p.get("airline","")})'
+                f'{escape(str(p.get("label","?")))}: '
+                f'{escape(str(p.get("origin","?")))} → {dest_html} '
+                f'EUR {p.get("price",0):.0f} '
+                f'({escape(str(p.get("airline","")))})'
                 f'</div>'
             )
 
         rows_html += f"""
         <div style="background:#1e293b;border-radius:8px;padding:16px;margin:8px 0">
-          <strong>#{i}</strong> {flag} <strong>{city}</strong> <code>{dest}</code>
+          <strong>#{i}</strong> {flag} <strong>{city}</strong> <code>{dest_html}</code>
           <br>💰 Flights EUR {r["total_price"]:.0f}
           {" | 🧳 +EUR " + f"{bag:.0f}" if bag > 0 else ""}
           {" | 🚆 +EUR " + f"{xfer:.0f}" if xfer > 0 else ""}
@@ -481,7 +485,7 @@ def view_shared_html(token: str):
 </head>
 <body>
 <h1>✈️ Flight Meetup Deals</h1>
-<p>📊 {len(results)} deals found · {search.get("depart_earliest","?")} → {search.get("depart_latest","?")}</p>
+<p>📊 {len(results)} deals found · {escape(str(search.get("depart_earliest","?")))} → {escape(str(search.get("depart_latest","?")))}</p>
 {rows_html}
 <p style="margin-top:24px;color:#64748b;font-size:0.85rem">
   💡 <a href="https://t.me/your_bot">Open in Telegram</a> to create your own search.
