@@ -473,14 +473,31 @@ def _result_city(r, iata_to_city):
     return iata_to_city.get(r.destination, r.destination)
 
 
+def _confidence_penalty(label: str) -> float:
+    if not label or "HIGH" in label:
+        return 0.0
+    if "MEDIUM" in label:
+        return 15.0
+    if "SINGLE" in label:
+        return 40.0
+    return 80.0
+
+
+def effective_cost(grand_total, total_price, confidence_label) -> float:
+    """All-in cost plus confidence penalty; shared ranking key."""
+    base = grand_total if grand_total and grand_total > 0 else (total_price or 0)
+    return base + _confidence_penalty(confidence_label)
+
+
 def _result_score(r):
     """Get effective score from either result type."""
-    base = r.grand_total if r.grand_total > 0 else r.total_price
-    return base + (getattr(r, 'fairness_penalty', 0) or 0)
+    return effective_cost(r.grand_total, r.total_price,
+                          getattr(r, 'confidence_label', ''))
 
 
 def dedup_by_city(results: list) -> list:
-    """v6: Keep only the CHEAPEST deal per city.
+    """v6: Keep only the best-ranked deal per city (all-in cost with
+    confidence penalty, same rule as rank_results).
 
     Works with both MeetupResult and GroupMeetupResult.
     """
@@ -504,19 +521,6 @@ def rank_results(results: list, dedup_cities: bool = True) -> list:
     if dedup_cities:
         results = dedup_by_city(results)
 
-    def _confidence_penalty(label: str) -> float:
-        if not label or "HIGH" in label:
-            return 0.0
-        if "MEDIUM" in label:
-            return 15.0
-        if "SINGLE" in label:
-            return 40.0
-        return 80.0
-
-    def _effective_cost(r) -> float:
-        base = r.grand_total if r.grand_total > 0 else r.total_price
-        return base + _confidence_penalty(getattr(r, 'confidence_label', ''))
-
     # Sort key: effective cost → arrival gap → total stops
     def _stops(r):
         if hasattr(r, 'participants'):
@@ -527,7 +531,7 @@ def rank_results(results: list, dedup_cities: bool = True) -> list:
         return getattr(r, 'arrival_gap_hours', 0) or 0
 
     return sorted(results, key=lambda x: (
-        _effective_cost(x),
+        _result_score(x),
         _gap(x),
         _stops(x),
     ))
