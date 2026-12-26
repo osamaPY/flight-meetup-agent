@@ -13,6 +13,7 @@ Open: data/dashboard.html in browser
 import sys
 import os
 import json
+from html import escape
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -90,20 +91,21 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 </table>
 <p class="updated">Generated {timestamp}</p>
 <script>
+  let sortAscending = true;
   function sort(col) {{
     const tbody = document.querySelector('tbody');
     const rows = Array.from(tbody.querySelectorAll('tr'));
     const isNum = [0,3,4,5,8].includes(col);
+    const dir = sortAscending ? 1 : -1;
+    sortAscending = !sortAscending;
     rows.sort((a,b) => {{
       let va = a.children[col].textContent.replace('EUR ','').replace('%','');
       let vb = b.children[col].textContent.replace('EUR ','').replace('%','');
-      if (isNum) return parseFloat(vb) - parseFloat(va);
-      if (col === 2) return va.localeCompare(vb);
-      return va.localeCompare(vb);
+      if (isNum) return (parseFloat(va) - parseFloat(vb)) * dir;
+      return va.localeCompare(vb) * dir;
     }});
     rows.forEach(r => tbody.appendChild(r));
   }}
-  sort(5);
 </script>
 </body>
 </html>"""
@@ -159,14 +161,14 @@ def build_dashboard(output_path: str = "data/dashboard.html") -> str:
         row_html += (
             f"<tr>"
             f"<td>{i}</td>"
-            f"<td>{_city(dest)} ({dest})</td>"
-            f"<td>{out} → {ret}</td>"
+            f"<td>{escape(f'{_city(dest)} ({dest})')}</td>"
+            f"<td>{escape(f'{out} → {ret}')}</td>"
             f"<td>EUR {float(total or 0):.0f}</td>"
             f"<td>EUR {extras:.0f}</td>"
             f"<td class=\"grand\">EUR {grand_f:.0f}</td>"
-            f"<td>{airlines or '-'}</td>"
+            f"<td>{escape(str(airlines or '-'))}</td>"
             f"<td><span class=\"badge\" style=\"background:{_conf_color(conf_str)}\">"
-            f"{conf_str or '-'}</span></td>"
+            f"{escape(conf_str or '-')}</span></td>"
             f"<td>{float(pct or 0):.0f}%</td>"
             f"</tr>\n"
         )
