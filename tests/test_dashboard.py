@@ -1,3 +1,6 @@
+import contextlib
+import sqlite3
+
 from scripts import dashboard
 
 
@@ -86,3 +89,48 @@ def test_dashboard_with_no_deals_writes_nothing(monkeypatch, tmp_path):
 
     assert dashboard.build_dashboard(str(out)) == "No deals found. Run a search first."
     assert not out.exists()
+
+
+class _SqliteStorage:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def _get_connection(self):
+        return contextlib.nullcontext(self.conn)
+
+
+def test_dashboard_ranks_like_scoring(monkeypatch, tmp_path):
+    conn = sqlite3.connect(":memory:")
+    conn.execute("""
+        CREATE TABLE results (
+            destination TEXT, total_price REAL, outbound_date TEXT,
+            return_date TEXT, a_origin TEXT, a_price REAL, b_origin TEXT,
+            b_price REAL, grand_total REAL, transfer_cost REAL,
+            bag_cost REAL, flight_airlines TEXT, flight_numbers TEXT,
+            confidence_label TEXT, deal_percentile REAL, source TEXT,
+            timestamp TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    rows = [
+        ("MXP", 90.0, "2026-07-25", "2026-07-28", "BGY", 50.0, "RIX", 40.0,
+         130.0, 10.0, 5.0, "air-mxp", "FR1", "", 20.0, "ryanair"),
+        ("BCN", 80.0, "2026-07-25", "2026-07-28", "BGY", 40.0, "RIX", 40.0,
+         120.0, 10.0, 5.0, "air-bcn", "FR2", "MEDIUM", 20.0, "ryanair"),
+        ("RIX", 100.0, "2026-07-25", "2026-07-28", "BGY", 60.0, "MXP", 40.0,
+         150.0, 10.0, 5.0, "air-rix", "FR3", "HIGH", 20.0, "ryanair"),
+        ("FCO", 120.0, "2026-07-25", "2026-07-28", "BGY", 70.0, "RIX", 50.0,
+         0.0, 10.0, 5.0, "air-fco", "FR4", "SINGLE", 20.0, "ryanair"),
+    ]
+    conn.executemany(
+        "INSERT INTO results VALUES "
+        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
+        rows,
+    )
+    monkeypatch.setattr(dashboard, "Storage", lambda: _SqliteStorage(conn))
+    out = tmp_path / "dashboard.html"
+    dashboard.build_dashboard(str(out))
+    html = out.read_text(encoding="utf-8")
+
+    tbody = html.split("<tbody>", 1)[1].split("</tbody>", 1)[0]
+    order = [tbody.index(a) for a in ("air-mxp", "air-bcn", "air-rix", "air-fco")]
+    assert order == sorted(order)

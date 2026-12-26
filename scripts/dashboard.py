@@ -117,6 +117,7 @@ def build_dashboard(output_path: str = "data/dashboard.html") -> str:
 
     with storage._get_connection() as conn:
         cursor = conn.cursor()
+        # Same ordering as scoring.rank_results: true cost plus confidence penalty.
         cursor.execute("""
             SELECT destination, total_price, outbound_date, return_date,
                    a_origin, a_price, b_origin, b_price,
@@ -126,10 +127,14 @@ def build_dashboard(output_path: str = "data/dashboard.html") -> str:
             FROM results
             WHERE timestamp > datetime('now', '-30 days')
             ORDER BY
+                CASE WHEN grand_total > 0 THEN grand_total ELSE COALESCE(total_price, 0) END
+                +
                 CASE
-                    WHEN confidence_label LIKE '%HIGH%' THEN grand_total
-                    WHEN confidence_label LIKE '%MEDIUM%' THEN grand_total + 15
-                    ELSE grand_total + 40
+                    WHEN confidence_label IS NULL OR confidence_label = ''
+                         OR confidence_label LIKE '%HIGH%' THEN 0
+                    WHEN confidence_label LIKE '%MEDIUM%' THEN 15
+                    WHEN confidence_label LIKE '%SINGLE%' THEN 40
+                    ELSE 80
                 END ASC
         """)
         rows = cursor.fetchall()
